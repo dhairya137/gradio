@@ -156,6 +156,67 @@ describe("parse_table_file", () => {
 		});
 	});
 
+	test("ignores blank lines in a single-column file", async () => {
+		const file = new File(["a\n\nb\n\n"], "data.csv");
+		expect(await parse_table_file(file)).toEqual({
+			headers: ["a"],
+			values: [["b"]]
+		});
+	});
+
+	// d3 parses a blank line and a single-column quoted empty record to the
+	// same row, one empty field, so skipping the one has to keep the other
+	test("keeps a quoted empty record in a single-column file", async () => {
+		const file = new File(['a\n""\nb\n'], "data.csv");
+		expect(await parse_table_file(file)).toEqual({
+			headers: ["a"],
+			values: [[""], ["b"]]
+		});
+	});
+
+	test("keeps a quoted empty record in a file with windows line endings", async () => {
+		const file = new File(['a\r\n""\r\nb\r\n'], "data.csv");
+		expect(await parse_table_file(file)).toEqual({
+			headers: ["a"],
+			values: [[""], ["b"]]
+		});
+	});
+
+	// the blank line inside the quoted field belongs to that record, so the
+	// quoted empty record after it is still told apart from the blank line
+	test("keeps a quoted empty record after a multiline quoted field", async () => {
+		const file = new File(['a\n"line1\n\nline2"\n""\n\nb\n'], "data.csv");
+		expect(await parse_table_file(file)).toEqual({
+			headers: ["a"],
+			values: [["line1\n\nline2"], [""], ["b"]]
+		});
+	});
+
+	test("keeps empty cells in a multi-column file", async () => {
+		const file = new File(['a,b\n,""\n,\n'], "data.csv");
+		expect(await parse_table_file(file)).toEqual({
+			headers: ["a", "b"],
+			values: [
+				["", ""],
+				["", ""]
+			]
+		});
+	});
+
+	test("ignores blank lines around a multiline quoted field", async () => {
+		const file = new File(
+			['a,b\r\n\r\n"line1\r\n\r\nline2",2\r\n\r\n3,4\r\n'],
+			"data.csv"
+		);
+		expect(await parse_table_file(file)).toEqual({
+			headers: ["a", "b"],
+			values: [
+				["line1\r\n\r\nline2", "2"],
+				["3", "4"]
+			]
+		});
+	});
+
 	// excel writes one in front of its csv export. Blob.text() decodes as UTF-8,
 	// which drops it, so this holds as long as the file is read that way
 	test("strips a byte order mark from the first header", async () => {

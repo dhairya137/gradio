@@ -1,6 +1,9 @@
 import type { CellValue, Headers, TableData } from "../types";
 import { dsvFormat } from "d3-dsv";
 
+// the line endings d3-dsv ends a record on
+const LINE_BREAK = /\r\n|\r|\n/g;
+
 export function make_cell_id(row: number, col: number): string {
 	return `cell-${row}-${col}`;
 }
@@ -63,15 +66,31 @@ export async function parse_table_file(
 	// field does not throw the detection off.
 	const by_extension = file.name.toLowerCase().endsWith(".tsv") ? "\t" : ",";
 	const candidates = by_extension === "\t" ? ["\t", ","] : [",", "\t"];
+	const lines = text.split(LINE_BREAK);
 	let consistent: string[][] | undefined;
 	let ragged: string[][] | undefined;
 	let unsplit: string[][] | undefined;
 	for (const delimiter of candidates) {
 		// a blank line parses to a single empty field, which both the width
-		// checks below and the caller's ragged check would read as a short row
+		// checks below and the caller's ragged check would read as a short row.
+		// a single-column quoted empty record parses to that same row, so the
+		// rows are told apart by the line each was read from: a row takes its
+		// own line and one more for every line break inside a quoted field, the
+		// only way a record spans lines, and is a blank line when that line is
+		// empty
+		let line = 0;
 		const parsed = dsvFormat(delimiter)
 			.parseRows(text)
-			.filter((row) => row.length > 1 || row[0] !== "");
+			.filter((row) => {
+				const blank = lines[line] === "";
+				line +=
+					1 +
+					row.reduce(
+						(count, cell) => count + (cell.match(LINE_BREAK)?.length ?? 0),
+						0
+					);
+				return row.length > 1 || !blank;
+			});
 		const width = parsed[0]?.length ?? 0;
 		// the extension is first in `candidates`, so this keeps its parse for the
 		// single-column case rather than running it again at the end
